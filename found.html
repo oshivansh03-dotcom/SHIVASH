@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Campus Lost & Found Tracker</title>
+  
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+  <style>
+    :root {
+      --navy: #1b2a49;
+      --brown: #5c4033;
+      --teal: #008080;
+      --orange: #ff7f50;
+      --light-bg: #f9f7f5;
+      --dark-bg: #121212;
+      --card-bg: #ffffff;
+      --card-bg-dark: #1e1e1e;
+      --text-light: #f1f1f1;
+    }
+    * {margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',sans-serif;}
+    body {
+      background: var(--light-bg);
+      color: var(--navy);
+      transition: 0.3s;
+    }
+    body.dark {
+      background: var(--dark-bg);
+      color: var(--text-light);
+    }
+    header {
+      background: linear-gradient(135deg, var(--navy), var(--brown));
+      color:white; text-align:center; padding:20px; font-size:1.5rem; font-weight:bold;
+      display:flex; justify-content:space-between; align-items:center;
+    }
+    header button {
+      background: var(--orange);
+      border: none;
+      color: white;
+      width: 60px;   /* bada button */
+      height: 60px;  /* square shape */
+      border-radius: 50%; /* gol button */
+      cursor: pointer;
+      font-size: 1.8rem;  /* bada icon */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    header button:hover {background: var(--teal);}
+    .container {width:90%; max-width:1100px; margin:25px auto;}
+    h2 {color: var(--teal); margin:20px 0 10px; font-size:1.4rem;}
+    form,.search-bar {
+      background: var(--card-bg); padding:20px; border-radius:12px;
+      box-shadow:0 4px 12px rgba(0,0,0,0.1); margin-bottom:20px;
+      transition: 0.3s;
+    }
+    body.dark form, body.dark .search-bar {
+      background: var(--card-bg-dark); color: var(--text-light);
+    }
+    input,select,textarea,button {
+      width:100%; padding:10px; margin:8px 0; border:1px solid #ccc;
+      border-radius:10px; font-size:0.9rem;
+    }
+    button {
+      background: var(--orange); color:white; font-weight:bold; border:none;
+      cursor:pointer; transition:0.3s; padding:10px;
+    }
+    button:hover {background: var(--teal);}
+    .tabs {display:flex; gap:10px; margin-bottom:15px;}
+    .tabs button {flex:1;}
+    .item {
+      background: var(--card-bg); border-radius:12px; padding:15px; margin:12px 0;
+      box-shadow:0 3px 10px rgba(0,0,0,0.1); transition:transform 0.2s;
+    }
+    body.dark .item {background: var(--card-bg-dark);}
+    .item:hover {transform:translateY(-3px);}
+    .lost {border-left:6px solid var(--orange);}
+    .found {border-left:6px solid var(--teal);}
+    .item h3 {margin-bottom:8px; color: var(--brown);}
+    .item img {max-width:150px; border-radius:8px; margin:8px 0;}
+    #map {height:300px; margin:15px 0; border-radius:12px;}
+    footer {text-align:center; background: var(--navy); color:white; padding:12px; margin-top:20px;}
+  </style>
+</head>
+<body>
+
+  <header>
+    <span>📦 Campus Lost & Found Tracker</span>
+    <button onclick="toggleDarkMode()">🌙</button>
+  </header>
+
+  <div class="container">
+    <h2>Report Lost / Found Item</h2>
+    <form id="itemForm">
+      <select id="type" required>
+        <option value="">-- Select Type --</option>
+        <option value="lost">Lost</option>
+        <option value="found">Found</option>
+      </select>
+      <input type="text" id="name" placeholder="Item Name" required>
+      <textarea id="description" placeholder="Description" required></textarea>
+      <input type="text" id="category" placeholder="Category (e.g. Bag, Phone)" required>
+      <input type="text" id="location" placeholder="Location (e.g. Library)" required>
+      <input type="tel" id="contact" placeholder="Your Mobile Number" required>
+      <input type="file" id="image" accept="image/*">
+      <button type="submit">Submit</button>
+    </form>
+
+    <h2>Search & Filter</h2>
+    <div class="search-bar">
+      <input type="text" id="searchKeyword" placeholder="Search by keyword">
+      <input type="text" id="searchLocation" placeholder="Search by location">
+      <input type="text" id="searchCategory" placeholder="Search by category">
+      <button onclick="searchItems()">Search</button>
+      <button onclick="resetSearch()">Reset</button>
+    </div>
+
+    <div class="tabs">
+      <button onclick="filterTab('all')">All</button>
+      <button onclick="filterTab('lost')">Lost Only</button>
+      <button onclick="filterTab('found')">Found Only</button>
+    </div>
+
+    <h2>All Items</h2>
+    <div id="itemsList"></div>
+
+    <h2>Campus Map</h2>
+    <div id="map"></div>
+  </div>
+
+  <footer>© 2025 Campus Lost & Found | Designed with ❤️</footer>
+
+  <!-- Leaflet Map JS -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    let items = JSON.parse(localStorage.getItem("items")) || [];
+    const form = document.getElementById("itemForm");
+    const itemsList = document.getElementById("itemsList");
+    let currentTab = "all";
+
+    // Leaflet Map
+    const map = L.map('map').setView([20.5937, 78.9629], 5); // India default
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    function saveItems() {
+      localStorage.setItem("items", JSON.stringify(items));
+    }
+
+    function displayItems(list = items) {
+      itemsList.innerHTML = "";
+      map.eachLayer(layer => {
+        if (layer instanceof L.Marker) map.removeLayer(layer);
+      });
+
+      if (list.length === 0) {
+        itemsList.innerHTML = "<p>No items reported yet.</p>";
+        return;
+      }
+
+      list.forEach(item => {
+        let div = document.createElement("div");
+        div.className = `item ${item.type}`;
+        div.innerHTML = `
+          <h3>${item.name} (${item.type.toUpperCase()})</h3>
+          ${item.image ? `<img src="${item.image}" alt="Item Image">` : ""}
+          <p><b>Description:</b> ${item.description}</p>
+          <p><b>Category:</b> ${item.category}</p>
+          <p><b>Location:</b> ${item.location}</p>
+          <p><i>Date:</i> ${item.date}</p>
+          <p><b>Contact:</b> 📞 <a href="tel:${item.contact}">${item.contact}</a></p>
+          <p><b>WhatsApp:</b> <a href="https://wa.me/${item.contact}" target="_blank">💬 Chat on WhatsApp</a></p>
+        `;
+        itemsList.appendChild(div);
+
+        if (item.lat && item.lng) {
+          L.marker([item.lat, item.lng]).addTo(map).bindPopup(`${item.name} (${item.type})`);
+        }
+      });
+    }
+
+    form.addEventListener("submit", function(e) {
+      e.preventDefault();
+      const reader = new FileReader();
+      const file = document.getElementById("image").files[0];
+
+      reader.onload = function() {
+        const newItem = {
+          type: document.getElementById("type").value,
+          name: document.getElementById("name").value,
+          description: document.getElementById("description").value,
+          category: document.getElementById("category").value,
+          location: document.getElementById("location").value,
+          contact: document.getElementById("contact").value,
+          image: file ? reader.result : null,
+          date: new Date().toLocaleString(),
+          lat: map.getCenter().lat,
+          lng: map.getCenter().lng
+        };
+        items.push(newItem);
+        saveItems();
+        displayItems();
+        form.reset();
+      };
+      if (file) reader.readAsDataURL(file);
+      else reader.onload();
+    });
+
+    function searchItems() {
+      const keyword = document.getElementById("searchKeyword").value.toLowerCase();
+      const location = document.getElementById("searchLocation").value.toLowerCase();
+      const category = document.getElementById("searchCategory").value.toLowerCase();
+
+      let filtered = items.filter(item =>
+        (keyword === "" || item.name.toLowerCase().includes(keyword) || item.description.toLowerCase().includes(keyword)) &&
+        (location === "" || item.location.toLowerCase().includes(location)) &&
+        (category === "" || item.category.toLowerCase().includes(category))
+      );
+      displayItems(filtered);
+    }
+
+    function resetSearch() {
+      document.getElementById("searchKeyword").value = "";
+      document.getElementById("searchLocation").value = "";
+      document.getElementById("searchCategory").value = "";
+      displayItems();
+    }
+
+    function filterTab(tab) {
+      currentTab = tab;
+      let filtered = (tab === "all") ? items : items.filter(i => i.type === tab);
+      displayItems(filtered);
+    }
+
+    function toggleDarkMode() {
+      document.body.classList.toggle("dark");
+    }
+
+    // Initial display
+    displayItems();
+  </script>
+</body>
+</html>
